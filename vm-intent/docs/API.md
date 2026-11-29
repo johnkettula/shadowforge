@@ -1,6 +1,6 @@
 # vm-intent REST API: guide for calling services
 
-Last updated 2026-11-19.
+Last updated 2026-11-29.
 
 The API is described by an **OpenAPI 3.0** document that the server generates from its own code, so the
 document always matches what the server does. `tests/api_contract_test.py` calls every endpoint and checks
@@ -138,6 +138,24 @@ curl -s -X POST http://localhost:8080/api/v2/batches \
 curl -s http://localhost:8080/api/v2/batches/batch-...
 # -> {"state": "RUNNING", "total": 2, "started": 2, "inFlight": 1, "running": 1, "failed": 0, ...}
 ```
+
+Two optional request fields control how the batch is built. A value outside its range is moved to the
+nearest end of the range (the code clamps it), so it never causes an error:
+
+- `shardSize`: how many VMs go to each shard workflow. 1 to 1000, default 500.
+- `maxInFlightPerShard`: how many VMs one shard builds at once. 1 to `shardSize`, default `shardSize`.
+
+The 202 response says what happened to the items:
+
+- `accepted`: how many items will be built.
+- `sameInBatch`: how many items were identical to an earlier item in the same batch. They are built once.
+- `rejected`: a list of `{"index": ..., "reason": "..."}` objects, one per item that wasn't accepted.
+  `index` is the item's 0-based position in `items`; `reason` says why, or names the question that
+  would need answering.
+- `shards`: how many shard workflows the batch was split into.
+
+A batch with no item left to build returns 400, with the `rejected` list in the error body. An empty
+`items` list, or more than 10,000 items, also returns 400.
 
 ## Generating a client
 

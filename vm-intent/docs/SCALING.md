@@ -1,6 +1,6 @@
 # Scaling vm-intent to 2,000 VM builds at once
 
-Last updated 2026-11-17.
+Last updated 2026-11-29.
 
 This page explains how the provisioning engine runs thousands of VM builds at the same time,
 what limits it, and what the load tests showed.
@@ -51,7 +51,9 @@ To go faster, raise `vmintent.workers.rate.*` up to what your cloud accounts all
 ## Load-test results
 
 Command: `node loadtest/run-loadtest.mjs --count 2000 --shard 500 --fail 20`. Twenty of the VMs are
-named `fail-…` so their simulated boot fails and the saga must roll them back.
+named `fail-…` so their simulated boot fails and the saga must roll them back. The script's `--shard`
+and `--inflight` (default: the shard size) options send the batch request's `shardSize` and
+`maxInFlightPerShard` fields (described in [docs/API.md](API.md#a-service-building-vms-batch)).
 
 The test machine was a **2-vCPU, 8 GB Linux sandbox** running all of these at once: Temporal's test
 server, Postgres, the API and two worker processes. The shared CPU is why ramp-up times are slower
