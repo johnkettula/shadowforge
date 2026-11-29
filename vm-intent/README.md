@@ -1,6 +1,6 @@
 # vm-intent: natural-language VM requests on Temporal
 
-Last updated 2026-11-20.
+Last updated 2026-11-29.
 
 You type a request for a VM in plain English. One canonical, cloud-neutral spec
 comes out, and a Temporal workflow builds it on vSphere, AWS, Azure or Google
@@ -141,6 +141,15 @@ deploy/       docker-compose.yml for Linux, deploy/linux/ scripts and systemd un
 loadtest/     run-loadtest.mjs: the 2,000-VM load test
 docs/         USER-GUIDE.md (the Help menu's guide; rebuild with docs/build-user-guide.py),
               SCALING.md: how it scales, and load-test results
+              API.md: the REST API for calling services, its conventions and client generation
+              TEMPORAL-FEATURES.md: the Temporal features used and the workflow tests
+              DEFINITIONS.md: catalog definitions and runs (steps, inputs, tear down)
+              VSPHERE.md: the real vCenter 9 and VCF Automation 9 connection
+              AZURE.md: the real Azure connection being built
+              AUDIT.md: the audit trail, retention, decisions and replay
+              ONE-WAY-LINK.md: clouds behind the one-way link to domain 3
+              KUBERNETES.md: running on Kubernetes
+              SECURITY.md: sign-in (Entra ID, PKI) and the six roles
 ```
 
 **Main rule:** the AI only turns words into fields. Defaults, validation and
