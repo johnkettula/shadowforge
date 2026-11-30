@@ -965,3 +965,20 @@ Risk: low. Attempts: 1. Built: 2026-11-29.
 
 14:58:07 attempt 1: developer: I made the AP-0054 docs update. It only changes docs: three files, and I checked every new statement against the code. Nothing was built or run, because no code changed and I added no tests.
 15:36:52 attempt 1: review: approved: The change meets all seven acceptance criteria, and I found no blocking issues. It is docs-only. The kept commit touches README.md, docs/API.md and docs/SCALING.md. The pipeline's acceptance-test comm
+
+## AP-0056: Retry of AP-0053 (a timeout, not a design failure): a CloudBackend interface and a RoutedProvider base class, with VsphereProvider moved onto them and no behaviour change (design review 0050 #1; Cloud
+
+This is a retry after a timeout, not after a design failure. AP-0053 passed mvn test, staging and review, and was reverted (e23abf6) only because the live load test was still running at 176 s. Later cycles passed 72 and 74 live checks, so the simulator path is fine. Rebuild it as reviewed in AP-0053 (commit 82cb7ec in git history). VsphereProvider chooses a backend by hand in 8 methods (VsphereProvider:52-111). Any method a backend lacks falls through to SimulatedProvider/SimCloud, and the compiler can't help because the backends share no interface. Azure A2b, Azure listing (0050 #3) and Proxmox would each copy this. Design: CloudBackend declares handles(vmId), plan, createVm(spec, plan, key), describeVm, deleteVm, resizeVm, setPower, snapshotVm and listVmIds, with no default methods. It is named handles, not owns, because ap-0017's repo test pins a public static owns(String) on AzureArmBackend, and Java rejects an instance method with the same signature. RoutedProvider extends SimulatedProvider. A build follows backendForBuild(spec) (null means the simulator). Later calls go to the backend that handles the vmId. If that backend isn't set up, the call fails with NotSetUp as today. An ID that a backend handles never reaches SimCloud. listVmIds returns the simulator's VMs plus those of every backend that is set up. VcenterBackend and VcfaBackend implement CloudBackend (a one-line createVm adapter). VsphereRoutes.NOT_SET_UP and the static owns methods stay. No workflow, activity-interface or OpenAPI change, so histories replay. If a person wants the load test to be less likely to time out, that is the separate backlog item about load-test verdicts.
+
+Acceptance criteria:
+- Test sources contain a RoutedProviderTest with active (not @Disabled) test methods showing that: a build follows the route (a recording fake backend receives createVm, and a spec with no backend goes to the simulator); a resize of an ID the backend handles reaches the backend and not SimCloud; listVmIds merges the simulator's VMs with those of the backend.
+- A call for an ID that a backend handles, when that backend is not set up, still fails with the NotSetUp failure as before (a test covers this).
+- CloudBackend declares handles, plan, createVm, describeVm, deleteVm, resizeVm, setPower, snapshotVm and listVmIds and has no default methods; VcenterBackend and VcfaBackend implement it; VsphereProvider extends RoutedProvider.
+- mvn test passes, with VsphereRoutesWorkflowTest, VcenterBackendTest and VcfaBackendTest passing and no commit for this requirement touching those three test files; ReplayTest replays every recorded history unchanged.
+- No commit for this requirement touches docs/openapi.json, the OpenAPI snapshots, any file under provider/azure/, or any workflow or activity interface.
+- On the staging server, the load test (60 VMs, 3 failing on purpose) and the API contract test give the same results as before (all VMs reach RUNNING or the expected failure), and GET /api/v2/vms and GET /api/v2/vms/{specHash} work as before.
+
+Risk: low. Attempts: 1. Built: 2026-11-30.
+
+00:05:35 attempt 1: developer: I rebuilt AP-0053 to match the reviewed commit 82cb7ec. None of the backend sources had changed since that change's base commit, so the reviewed code applied as it was.
+01:02:38 attempt 1: review: approved: The change meets all six acceptance criteria and keeps behaviour the same.
