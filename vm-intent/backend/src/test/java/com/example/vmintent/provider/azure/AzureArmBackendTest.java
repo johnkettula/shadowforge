@@ -1,5 +1,6 @@
 package com.example.vmintent.provider.azure;
 
+import com.example.vmintent.provider.CloudBackend;
 import com.example.vmintent.spec.VmIdentity;
 import com.example.vmintent.spec.VmSpec;
 import com.example.vmintent.workflow.Models.VmStatus;
@@ -8,7 +9,11 @@ import io.temporal.failure.ApplicationFailure;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -241,6 +246,85 @@ class AzureArmBackendTest {
         assertTrue(e.isNonRetryable());
         assertNotNull(arm.resource(NIC, "web-01-nic"));
         assertEquals(0, changes(), arm.calls.toString());
+    }
+
+    /** A Succeeded VM tagged vm-intent=managed, put straight into the mock. */
+    void tagged(String type, String name) {
+        untagged(type, name);
+        arm.resource(type, name).putObject("tags").put("vm-intent", "managed");
+    }
+
+    long listGets() {
+        return arm.calls.stream().filter(c -> c.startsWith("GET ") && c.contains("/" + VM + "?")).count();
+    }
+
+    @Test
+    void listVmIdsReturnsOnlyTaggedVmsAsArmIds() {
+        String built = build("web-01");
+        tagged(VM, "db-01");
+        tagged(NIC, "db-01-nic");     // ours, but not a VM
+        untagged(VM, "other-01");     // a VM vm-intent didn't build
+        arm.calls.clear();
+
+        List<String> ids = backend.listVmIds();
+
+        String rg = MockArm.RESOURCE_GROUP;
+        assertEquals(Set.of(built, "arm:" + rg + ":db-01"), Set.copyOf(ids));
+        assertEquals(2, ids.size(), ids.toString());
+        assertFalse(ids.contains("arm:" + rg + ":other-01"), "the untagged VM is not listed");
+        assertEquals(1, listGets(), arm.calls.toString());
+        assertEquals(0, changes(), "only reads");
+        for (String id : ids) {
+            assertTrue(backend.handles(id), id);
+            assertNotEquals("FAILED", backend.describeVm(id).state(), id);   // describeVm takes every listed ID
+        }
+    }
+
+    @Test
+    void listVmIdsFollowsNextLinkAcrossPages() {
+        arm.pageSize = 2;
+        Set<String> expected = new HashSet<>();
+        for (int i = 1; i <= 5; i++) {
+            tagged(VM, "app-0" + i);
+            expected.add("arm:" + MockArm.RESOURCE_GROUP + ":app-0" + i);
+        }
+        untagged(VM, "app-00");
+        arm.calls.clear();
+
+        List<String> ids = backend.listVmIds();
+
+        assertEquals(expected, Set.copyOf(ids));
+        assertEquals(5, ids.size(), ids.toString());
+        assertEquals(3, listGets(), "6 VMs, 2 a page: " + arm.calls);
+        assertTrue(arm.calls.stream().anyMatch(c -> c.contains("skiptoken=")), arm.calls.toString());
+        for (String id : ids) assertEquals("RUNNING", backend.describeVm(id).state(), id);
+    }
+
+    @Test
+    void aNextLinkOutsideArmIsNeverRead() {
+        ApplicationFailure e = assertThrows(ApplicationFailure.class,
+                () -> new ArmClient(arm.properties()).getUrl("http://127.0.0.2:1/subscriptions/sub-1?$skiptoken=2"));
+        assertEquals("CloudError", e.getType());
+        assertTrue(e.isNonRetryable());
+        assertTrue(arm.calls.isEmpty(), arm.calls.toString());
+    }
+
+    @Test
+    void resizePowerAndSnapshotAreNotSupportedAndNotRetried() {
+        CloudBackend cloud = backend;
+        String id = build("web-01");
+        arm.calls.clear();
+        List<Executable> calls = List.of(
+                () -> cloud.resizeVm(id, 4, 8),
+                () -> cloud.setPower(id, false),
+                () -> cloud.snapshotVm(id, "before-upgrade"));
+        for (Executable call : calls) {
+            ApplicationFailure e = assertThrows(ApplicationFailure.class, call);
+            assertEquals("NotSupported", e.getType());
+            assertTrue(e.isNonRetryable());
+            assertEquals("Not available on Azure yet (Azure part B)", e.getOriginalMessage());
+        }
+        assertTrue(arm.calls.isEmpty(), arm.calls.toString());
     }
 
     @Test

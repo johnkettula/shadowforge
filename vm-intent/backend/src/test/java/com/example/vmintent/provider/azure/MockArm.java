@@ -11,6 +11,7 @@ import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,8 @@ import java.util.regex.Pattern;
  * A small stand-in for Entra ID's token endpoint and Azure Resource Manager, on 127.0.0.1: VMs, NICs and public
  * IPs in one resource group, with state, and with ARM's rules that matter (a bearer token on every call; an
  * api-version on every call; PUT and DELETE finish later, through an Azure-AsyncOperation URL whose status goes
- * InProgress -> Succeeded; a location on every PUT). Records every call so tests can check what was sent.
+ * InProgress -> Succeeded; a location on every PUT; a list GET answers pageSize resources at a time with a
+ * nextLink to the rest). Records every call so tests can check what was sent.
  */
 public final class MockArm implements AutoCloseable {
 
@@ -61,6 +63,8 @@ public final class MockArm implements AutoCloseable {
     public volatile String retryAfter = "0";
     /** How long every ARM answer (not sign-in) is held before it is sent; zero = at once. */
     public volatile Duration responseDelay = Duration.ZERO;
+    /** How many resources one page of a list holds before a nextLink to the rest; 0 = all on one page. */
+    public volatile int pageSize = 0;
     private volatile int failCount;
     private volatile int failStatus;
     private volatile String failNextOperation;
@@ -193,6 +197,14 @@ public final class MockArm implements AutoCloseable {
         if (!q.containsKey("api-version")) return err(400, "MissingApiVersionParameter", "The api-version query parameter is required.");
         Matcher x = Pattern.compile("/subscriptions/[^/]+/providers/Microsoft\\.\\w+/locations/[^/]+/operations/([^/]+)").matcher(path);
         if (method.equals("GET") && x.matches()) return poll(x.group(1));
+        x = Pattern.compile("/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/(\\w+\\.\\w+/\\w+)").matcher(path);
+        if (method.equals("GET") && x.matches()) {
+            if (!x.group(1).equals(SUBSCRIPTION) || !x.group(2).equalsIgnoreCase(RESOURCE_GROUP)) {
+                return err(404, "ResourceGroupNotFound", "Resource group '" + x.group(2) + "' could not be found.");
+            }
+            if (!TYPES.contains(x.group(3))) return err(400, "InvalidResourceType", "The resource type '" + x.group(3) + "' could not be found.");
+            return list(x.group(3), path, q);
+        }
         x = Pattern.compile("/subscriptions/([^/]+)/resourceGroups/([^/]+)/providers/(\\w+\\.\\w+/\\w+)/([^/]+)").matcher(path);
         if (!x.matches()) return err(404, "NotFound", "mock ARM has no " + method + " " + path);
         if (!x.group(1).equals(SUBSCRIPTION) || !x.group(2).equalsIgnoreCase(RESOURCE_GROUP)) {
@@ -232,6 +244,17 @@ public final class MockArm implements AutoCloseable {
             }
             default -> { return err(405, "MethodNotAllowed", method + " is not supported"); }
         }
+    }
+
+    /** Every resource of a type, by name, as ARM lists them: {"value": [...], "nextLink": url} while more are left. */
+    private Reply list(String type, String path, Map<String, String> q) {
+        List<ObjectNode> all = resources.values().stream().filter(r -> type.equalsIgnoreCase(r.path("type").asText()))
+                .sorted(Comparator.comparing(r -> r.path("name").asText())).toList();
+        int from = Math.min(all.size(), Integer.parseInt(q.getOrDefault("$skiptoken", "0")));
+        int to = pageSize > 0 ? Math.min(all.size(), from + pageSize) : all.size();
+        Map<String, Object> out = new HashMap<>(Map.of("value", all.subList(from, to)));
+        if (to < all.size()) out.put("nextLink", url() + path + "?api-version=" + q.get("api-version") + "&$skiptoken=" + to);
+        return new Reply(200, out);
     }
 
     private Reply started(String id, boolean delete, int status, Object body) {

@@ -1,5 +1,6 @@
 package com.example.vmintent.provider.azure;
 
+import com.example.vmintent.provider.CloudBackend;
 import com.example.vmintent.provider.ProviderCatalog;
 import com.example.vmintent.spec.VmIdentity;
 import com.example.vmintent.spec.VmSpec;
@@ -11,8 +12,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Azure through Resource Manager: one tagged Linux VM with its NIC ("name-nic", on the configured subnet) and
@@ -23,12 +26,16 @@ import java.util.Map;
  * keeps no state: what Azure reports is the state. VM IDs look like "arm:rg-vmintent:app-db-01". A resource is
  * ours only when tagged vm-intent=managed; one that isn't is never changed or removed. An existing VM of ours
  * is adopted only when its vm-intent-key tag has the same spec hash as the new build key.
+ *
+ * listVmIds lists only the VMs tagged vm-intent=managed. Resize, power and snapshot are a non-retryable
+ * "NotSupported" until Azure part B.
  */
-public class AzureArmBackend {
+public class AzureArmBackend implements CloudBackend {
 
     public static final String PREFIX = "arm:";
     static final String TAG = "vm-intent", MANAGED = "managed", KEY_TAG = "vm-intent-key";
     static final String COMPUTE = "Microsoft.Compute", NETWORK = "Microsoft.Network";
+    static final String NOT_YET = "Not available on Azure yet (Azure part B)";
     private static final Logger log = LoggerFactory.getLogger(AzureArmBackend.class);
 
     record Image(String publisher, String offer, String sku) {
@@ -58,8 +65,14 @@ public class AzureArmBackend {
         return vmId != null && vmId.startsWith(PREFIX);
     }
 
+    @Override
+    public boolean handles(String vmId) {
+        return owns(vmId);
+    }
+
     // ------------------------------------------------------------------ plan and build
 
+    @Override
     public ProviderPlan plan(VmSpec s) {
         ProviderPlan p = ProviderCatalog.plan(s);
         String image = "ARM image " + image(s).ref();
@@ -78,6 +91,7 @@ public class AzureArmBackend {
      * One step: the public IP, then the NIC, then the VM, each started only when the one before is Succeeded
      * (CloudBusy until then). Returns the VM ID once the VM's PUT is started, or when it already exists as ours.
      */
+    @Override
     public String createVm(VmSpec spec, ProviderPlan plan, String idempotencyKey) {
         requireSetUp();
         Image image = image(spec);
@@ -143,6 +157,7 @@ public class AzureArmBackend {
     // ------------------------------------------------------------------ status
 
     /** Reads only. VmNotFound when the VM is gone or isn't ours. */
+    @Override
     public VmStatus describeVm(String vmId) {
         String name = name(vmId);
         JsonNode r = find(path(COMPUTE, "virtualMachines", name) + "?$expand=instanceView");
@@ -161,9 +176,48 @@ public class AzureArmBackend {
         return new VmStatus("RUNNING", ip, name + " is running");
     }
 
+    /**
+     * Reads only: every VM in the resource group tagged vm-intent=managed, as the IDs describeVm takes, following
+     * ARM's nextLink page by page. Untagged VMs are left out, as they aren't ours.
+     */
+    @Override
+    public List<String> listVmIds() {
+        List<String> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        JsonNode page = client.get(client.collectionPath(COMPUTE, "virtualMachines"));
+        while (true) {
+            for (JsonNode r : page.path("value")) {
+                String name = r.path("name").asText("");
+                if (managed(r) && !name.isBlank()) out.add(vmId(name));
+            }
+            String next = page.path("nextLink").asText("");
+            if (next.isBlank()) return out;
+            if (!seen.add(next)) throw ApplicationFailure.newNonRetryableFailure("ARM's VM list gave the same page twice", "CloudError");
+            page = client.getUrl(next);
+        }
+    }
+
+    // ------------------------------------------------------------------ day 2: Azure part B
+
+    @Override
+    public void resizeVm(String vmId, int vcpu, int memoryGiB) {
+        throw notSupported();
+    }
+
+    @Override
+    public void setPower(String vmId, boolean on) {
+        throw notSupported();
+    }
+
+    @Override
+    public String snapshotVm(String vmId, String label) {
+        throw notSupported();
+    }
+
     // ------------------------------------------------------------------ remove
 
     /** One step: the VM, then the NIC, then the public IP. CloudBusy while a delete runs; returns once all are gone. */
+    @Override
     public void deleteVm(String vmId) {
         String name = name(vmId);
         for (String path : List.of(path(COMPUTE, "virtualMachines", name), path(NETWORK, "networkInterfaces", name + "-nic"),
@@ -234,5 +288,10 @@ public class AzureArmBackend {
 
     private static ApplicationFailure invalid(String message) {
         return ApplicationFailure.newNonRetryableFailure(message, "InvalidSpec");
+    }
+
+    /** Not retried, and not passed on to the simulator or another cloud. */
+    private static ApplicationFailure notSupported() {
+        return ApplicationFailure.newNonRetryableFailure(NOT_YET, "NotSupported");
     }
 }
