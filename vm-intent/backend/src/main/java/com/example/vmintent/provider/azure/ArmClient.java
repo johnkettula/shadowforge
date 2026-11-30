@@ -27,8 +27,8 @@ import java.util.function.Supplier;
  *   blocking, for tools and tests: put / delete send the request, then poll the Azure-AsyncOperation (or 202 + Location)
  *     until done; Failed or Canceled is a non-retryable "CloudError".
  *   non-blocking, for activities: begin sends one PUT or DELETE and returns the operation URL without polling;
- *     operation reads that operation's status once. These and get each fit in Tuning.callBudget, sign-in included,
- *     so they end well inside an activity's 15 s timeout; a wait that would pass the budget is not slept but thrown
+ *     operation reads that operation's status once. These, get and getUrl (a list's nextLink) each fit in
+ *     Tuning.callBudget, sign-in included, so they end well inside an activity's 15 s timeout; a wait that would pass the budget is not slept but thrown
  *     as a retryable "CloudBusy" (with Temporal's next retry delay set to it), so Temporal does the waiting.
  *
  * Errors become the Temporal failures the build workflow already knows how to treat:
@@ -113,6 +113,12 @@ public class ArmClient {
                 + "/providers/" + provider + "/" + type + "/" + enc(name);
     }
 
+    /** /subscriptions/{sub}/resourceGroups/{rg}/providers/{provider}/{type}: every resource of that type in the group. */
+    public String collectionPath(String provider, String type) {
+        return "/subscriptions/" + enc(cfg.subscriptionId()) + "/resourceGroups/" + enc(cfg.resourceGroup())
+                + "/providers/" + provider + "/" + type;
+    }
+
     // ------------------------------------------------------------------ calls
 
     // A path may carry its own ?api-version=...; otherwise the one for its resource provider is added.
@@ -126,6 +132,19 @@ public class ArmClient {
     /** Reads a resource, within the call budget. */
     public JsonNode get(String path) {
         return send("GET", url(path), null, deadline()).body();
+    }
+
+    /**
+     * Reads a full ARM URL as given, within the call budget: a list's nextLink, which carries its own api-version
+     * and skip token. An address outside management-url is refused before anything is sent.
+     */
+    public JsonNode getUrl(String url) {
+        if (url == null || !url.startsWith(cfg.managementUrl() + "/")) {
+            // The token goes with the request: never send it anywhere but ARM.
+            throw ApplicationFailure.newNonRetryableFailure("refusing to read a page at an address outside "
+                    + cfg.managementUrl(), "CloudError");
+        }
+        return send("GET", url, null, deadline()).body();
     }
 
     /** Deletes a resource and waits for it to be gone. */

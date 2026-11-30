@@ -39,7 +39,9 @@ far past an activity's timeout.
 - `operation(url)` reads that operation once and returns `InProgress`, `Succeeded`, `Failed` or `Canceled`, with
   ARM's error code and message when it failed. Failed and Canceled are returned, not thrown. A URL that does not
   start with `management-url` is refused with a non-retryable `CloudError` before anything is sent.
-- `get(path)` reads a resource.
+- `get(path)` reads a resource, or a list with `collectionPath(provider, type)`.
+- `getUrl(url)` reads the next page of a list: ARM's `nextLink`, sent as given (it carries its own api-version
+  and skip token). Like `operation`, a URL outside `management-url` is refused with a non-retryable `CloudError`.
 
 Each of these calls has a **budget of 10 s, sign-in included** (`Tuning.CALL_BUDGET`), which fits the 15 s read
 timeout: at most 4 attempts, each request at most 5 s (`Tuning.REQUEST_TIMEOUT`, and never more than
@@ -102,13 +104,21 @@ Each call reads what ARM has, moves at most one step with `begin` and returns or
 | | VM: PUT, then return its ID at once | - |
 | `describeVm` | reads only: `PENDING` until the VM is `Succeeded`, then `RUNNING` with the public IP's address; `FAILED` with ARM's message | missing or untagged VM: non-retryable `VmNotFound` |
 | `deleteVm` | VM, then NIC, then public IP: DELETE what still exists; returns once all three are gone | retryable `CloudBusy` while a delete runs; untagged: non-retryable `InvalidSpec`, no DELETE |
+| `listVmIds` | reads only: the resource group's VMs, following `nextLink` until there is none; returns `arm:<resource-group>:<vm-name>` for each VM tagged `vm-intent=managed` (untagged VMs are left out) | a page that comes round again: non-retryable `CloudError` |
+| `resizeVm`, `setPower`, `snapshotVm` | not built yet: nothing is sent | non-retryable `NotSupported`, "Not available on Azure yet (Azure part B)" |
 
 `CLOUD_RETRY` keeps retrying `CloudBusy` for up to 30 minutes, so Temporal does the waiting.
+
+`AzureArmBackend` implements `CloudBackend` (`handles(vmId)` is `owns(vmId)`), so it is complete before anything
+routes to it: the nightly inventory check will see only the VMs tagged `vm-intent=managed`, and a resize, power
+or snapshot call on an `arm:` ID will fail with `NotSupported` until Azure part B, not reach the simulator. It is
+still not used by `AzureProvider`.
 
 ## Tests
 
 `AzureArmBackendTest` calls the backend again after each `CloudBusy`, as Temporal would, against `MockArm`.
-In `MockArm`, reading a resource while its operation runs counts as a poll of that operation.
+In `MockArm`, reading a resource while its operation runs counts as a poll of that operation, and a list
+answers `MockArm.pageSize` resources at a time with a `nextLink` to the rest, so paging is tested.
 
 `ArmClientTest` runs the client against `MockArm`, a stateful stand-in for sign-in and ARM on 127.0.0.1
 (see its comments). No test calls real Azure. `MockArm.responseDelay` holds its answers to test the request
