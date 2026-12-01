@@ -85,7 +85,9 @@ class ProvidersTest {
     @Test
     void noMainSourceWritesTheListOutAgain() throws IOException {
         Pattern list = Pattern.compile("\"vsphere\"\\s*,\\s*\"aws\"\\s*,\\s*\"azure\"\\s*,\\s*\"gcp\"");
-        Set<String> allowed = Set.of("Providers.java", "VmSpec.java");
+        // InventoryCheckWorkflowImpl.LEGACY_PROVIDERS is frozen on purpose: checks started before its
+        // 'provider-list' version must replay over these four even after Providers.ALL grows.
+        Set<String> allowed = Set.of("Providers.java", "VmSpec.java", "InventoryCheckWorkflowImpl.java");
         List<String> offenders;
         try (Stream<Path> files = Files.walk(MAIN_SOURCES)) {
             offenders = files.filter(f -> f.toString().endsWith(".java"))

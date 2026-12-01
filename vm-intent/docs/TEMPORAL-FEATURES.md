@@ -1,6 +1,6 @@
 # Temporal features in vm-intent
 
-Last updated 2026-11-25.
+Last updated 2026-12-01.
 
 This page explains which Temporal features vm-intent uses, what each one is for, where it is in the
 code, and how to see it working. It's written for someone learning Temporal.
@@ -144,6 +144,12 @@ cloud it lists the VMs and compares them with the inventory:
 - **Unrecorded (orphans):** in the cloud but never recorded here. Reported only, never deleted.
 - Clouds behind the one-way link are skipped, because domain 2 can't look into domain 3.
 
+The clouds are checked in `Providers.ALL` order. A check records that list when it starts
+(`Workflow.getVersion("provider-list", ...)`, then a `Workflow.sideEffect` copy of
+`TaskQueues.PROVIDERS`), so a check that is running when a provider is added keeps checking the list
+it started with. Checks started before that version replay over the frozen four
+(`InventoryCheckWorkflowImpl.LEGACY_PROVIDERS`: vsphere, aws, azure, gcp).
+
 Change the timing with `VMINTENT_INVENTORY_CHECK_CRON` and `_TZ`. The app writes the
 `vm-inventory-check` schedule again from these settings every time it starts, so a timing changed in
 the Temporal UI lasts only until the next start. Pause it or run it now in the
@@ -186,10 +192,11 @@ at least one failed), FAILED (none built, at least one failed) or DUPLICATE (all
 `ReplayTest` replays every file in `backend/src/test/resources/histories` against today's code. It
 picks the workflow class from the file name's prefix: `intent-` → `IntentWorkflowImpl`, `reconcile-` →
 `VmReconcileWorkflowImpl`, `catalog-` → `CatalogRunWorkflowImpl`, `lifecycle-` → `VmLifecycleWorkflowImpl`,
-`batchshard-` → `BatchShardWorkflowImpl`.
+`batchshard-` → `BatchShardWorkflowImpl`, `inventory-` → `InventoryCheckWorkflowImpl`.
 A file with any other prefix fails the test with its name, so no history is skipped. It also checks
 that the seven pinned histories (the `intent-v1-*`, `reconcile-v1-*` and `catalog-v1-*` files), the
-four recorded ones after them, the two signed-in ones and the cloud-name one are all still there.
+four recorded ones after them, the two signed-in ones, the cloud-name one and the two inventory ones
+are all still there.
 
 - `intent-v1-*` and `reconcile-v1-*` were recorded from the code *before* the lifecycle, update and
   link features were added; the three `catalog-v1-*` histories are real catalog runs (resumed, torn
@@ -228,12 +235,20 @@ the spec's name:
   spec is named `web-01` (recorded by `CloudNameTest`); its `vm-` child workflow builds the VM as
   `x-test`.
 
+Two pin which clouds an inventory check visits (both recorded by `RecordedHistoriesTest`, with one
+AWS VM gone and one made by hand):
+
+- `inventory-v1-checked` was recorded while the check still looped over `TaskQueues.PROVIDERS`
+  directly: four `ListVmIds` calls (the vsphere, aws, azure and gcp read queues) and no markers.
+- `inventory-v2-provider-list` carries the `provider-list` version marker and the side-effect marker
+  that holds the list.
+
 If a change would make a workflow that's running during an upgrade behave differently from its
 history (a new step, a timer moved, a child workflow ID that changed), the test fails before it ships.
 
 The build workflow gained steps (the link route and the lifecycle hand-off), so they are wrapped in
 `Workflow.getVersion("link-and-lifecycle", DEFAULT_VERSION, 1)`. Old builds replay down the old path;
-new builds take the new one.
+new builds take the new one. The inventory check does the same with `provider-list` (section 6).
 
 To add a history from a real server:
 
@@ -305,11 +320,12 @@ One thing to know: it only skips ahead while a timer is waiting. To wait for a w
 | `CloudNameTest` | The build workflow takes the cloud-side name from `ReconcileRequest.cloudName` (null = the name asked for) and never works it out itself: the cloud's plan and create, and the link's CREATE order, get the cloud name, while the VM record and the audit trail keep the name asked for; a rollback (direct, or the undo by key over the link) removes the VM made under the cloud name; a batch shard passes its `BatchItem.cloudName` on to the cloud (the scenario behind `batchshard-v2-cloud-name`) |
 | `LinkFilesTest` | The real file-based link with the simulated domain 3 |
 | `IntentWorkflowTest` | Answer, confirm and cancel updates (with a replay round trip), several VMs at once, search attributes |
+| `InventoryProviderListTest` | A check from before the `provider-list` version checks exactly the four legacy providers whatever `TaskQueues.PROVIDERS` holds (and `inventory-v1-checked` replays); a new check records the version and the list as a side effect, and checks that list |
 | `InventoryCheckTest` | Missing VMs and orphans; when 3 of a provider's 4 VMs vanish from its listing, none is marked missing, the note says so ("Not marked missing", "3 of 4"), and their lifecycles are not ended MISSING (`doesNotMarkMostOfAProvidersVmsMissing`) |
 | `InventoryRulesTest` | The check holds back marking only when more than 2 and more than half of the running VMs are left out: up to 2, or up to half, are still marked (`marksUpToTwoOrUpToHalf`, `holdsBackMoreThanTwoAndMoreThanHalf`); the note says how many of how many were left out (`noteSaysHowManyWereLeftOut`) |
 | `InventoryActivitiesImplTest` | The real compare holds back when a listing leaves out most VMs (`holdsBackWhenTheListingLeavesOutMostVms`), marks a few missing VMs MISSING (`marksAFewMissingVms`), and reports a MISSING VM that is listed again in the note (`reportsAMissingVmThatIsListedAgain`) |
-| `ReplayTest` | Every saved history against new code, the workflow class picked by file-name prefix (a file with no known prefix fails), and the seven pinned histories (`intent-v1-*`, `reconcile-v1-*`, `catalog-v1-*`) and the four recorded ones (`intent-v2-multi-existing`, `lifecycle-v1-renewed`, `batchshard-v1-duplicate`, `catalog-v2-existing-vm`) and the two signed-in ones (`intent-v2-signed-in`, `catalog-v3-signed-in`) and the cloud-name one (`batchshard-v2-cloud-name`) still present |
-| `RecordedHistoriesTest` | The scenarios behind `intent-v2-multi-existing` (two VMs, one already there), `lifecycle-v1-renewed` (a renewal), `batchshard-v1-duplicate` (a shard with the same spec twice) and `intent-v2-signed-in` (a signed-in request); with `-Dhistories.record=true` they save missing histories |
+| `ReplayTest` | Every saved history against new code, the workflow class picked by file-name prefix (a file with no known prefix fails), and the seven pinned histories (`intent-v1-*`, `reconcile-v1-*`, `catalog-v1-*`) and the four recorded ones (`intent-v2-multi-existing`, `lifecycle-v1-renewed`, `batchshard-v1-duplicate`, `catalog-v2-existing-vm`) and the two signed-in ones (`intent-v2-signed-in`, `catalog-v3-signed-in`) and the cloud-name one (`batchshard-v2-cloud-name`) and the inventory ones (`inventory-v1-checked`, `inventory-v2-provider-list`) still present |
+| `RecordedHistoriesTest` | The scenarios behind `intent-v2-multi-existing` (two VMs, one already there), `lifecycle-v1-renewed` (a renewal), `batchshard-v1-duplicate` (a shard with the same spec twice), `intent-v2-signed-in` (a signed-in request) and `inventory-v2-provider-list` (an inventory check with a missing VM and an orphan); with `-Dhistories.record=true` they save missing histories |
 | `HistoryRecorderTest` | `HistoryRecorder` writes nothing without `-Dhistories.record=true`, writes a missing file that replays, and leaves an existing file byte-for-byte unchanged |
 | `CatalogRunWorkflowTest` | Steps in order, resume with partial work, teardown, 30-day auto teardown, approvals, blueprints, reusing a VM already built with the same spec (the scenario behind `catalog-v2-existing-vm`), a signed-in run whose owner reaches `prepareVm` (the scenario behind `catalog-v3-signed-in`), the run's owner changes the prepared spec hash so each user gets their own VM, the prepared VM's cloud name is its spec's name and reaches the build |
 | `CountPhrasingTest` | "3 web servers" vs "a RHEL 9 server" |
