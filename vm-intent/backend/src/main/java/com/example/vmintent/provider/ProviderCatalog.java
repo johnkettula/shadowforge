@@ -29,6 +29,11 @@ public final class ProviderCatalog {
             "gcp", Map.of("1/2", "e2-small", "2/4", "e2-medium", "2/8", "e2-standard-2", "4/16", "e2-standard-4",
                     "8/32", "e2-standard-8", "16/64", "e2-standard-16"));
 
+    /** The provider's names for the abstract regions (empty if the catalog doesn't know the provider). */
+    public static Map<String, String> regions(String provider) {
+        return REGIONS.getOrDefault(provider, Map.of());
+    }
+
     public static ProviderPlan plan(VmSpec s) {
         String p = s.provider();
         String region = REGIONS.getOrDefault(p, Map.of()).getOrDefault(s.region(), s.region());

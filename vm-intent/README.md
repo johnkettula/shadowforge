@@ -89,7 +89,8 @@ any listed phrasing stops producing the expected spec.
 Among the other tests, `SpecValidatorTest` checks the spec limits and the VM-name rule, `VmNamesTest`
 the VM-name rule itself, `PolicyDefaultsTest` the sizes
 and defaults, `LlmIntentExtractorTest` the AI providers, the fallback to the rules and the startup
-settings check, and `RequestOwnerTest` that a request's owner comes from sign-in, or is 'anonymous'.
+settings check, `RequestOwnerTest` that a request's owner comes from sign-in, or is 'anonymous', and
+`ProvidersTest` that every provider in `spec/Providers.ALL` is wired everywhere a provider is named.
 The workflow tests are listed in [docs/TEMPORAL-FEATURES.md](docs/TEMPORAL-FEATURES.md).
 
 ## How the code is organised
@@ -105,7 +106,12 @@ backend/src/main/java/com/example/vmintent/
               and builds a VM's build key, which the real clouds use to decide whether to reuse an
               existing VM with the same name (same spec hash only);
               VmNames: the one VM-name rule (lower-case letters, digits and hyphens, 2 to 41
-              characters, not starting with a hyphen), used by SpecValidator and the English extractor
+              characters, not starting with a hyphen), used by SpecValidator and the English extractor;
+              Providers.ALL: the one provider list (vsphere, aws, azure, gcp), which SpecValidator.PROVIDERS
+              and TaskQueues.PROVIDERS are built from. ProvidersTest checks that every provider in it is
+              wired everywhere (VmSpec's @Schema, Vocabulary, ProviderCatalog, PolicyDefaults, the LLM
+              prompt, worker-clouds.yaml and a provider implementation on its queues). A new provider is
+              added to Providers.ALL first, so the test lists what is still missing for it
   intent/     Words -> spec: RuleBasedIntentExtractor, LlmIntentExtractor (optional),
               Vocabulary (synonyms), PolicyDefaults (size catalog and defaults)
   workflow/   IntentWorkflow (interpret, clarify, confirm) and

@@ -122,14 +122,21 @@ public final class PolicyDefaults {
                 disk, tier, env, ttl, publicIp);
     }
 
-    public static String summary(VmSpec s) {
-        String where = switch (s.provider()) {
-            case "vsphere" -> "vSphere " + s.region();
-            case "aws" -> "AWS " + s.region();
-            case "azure" -> "Azure " + s.region();
-            case "gcp" -> "Google Cloud " + s.region();
-            default -> s.provider() + " " + s.region();
+    /** The provider's name as people write it ("vSphere", "Google Cloud"), or null if it isn't known. */
+    public static String platformName(String provider) {
+        if (provider == null) return null;
+        return switch (provider) {
+            case "vsphere" -> "vSphere";
+            case "aws" -> "AWS";
+            case "azure" -> "Azure";
+            case "gcp" -> "Google Cloud";
+            default -> null;
         };
+    }
+
+    public static String summary(VmSpec s) {
+        String name = platformName(s.provider());
+        String where = (name != null ? name : s.provider()) + " " + s.region();
         return s.vcpu() + " vCPU / " + s.memoryGiB() + " GiB · " + cap(s.os()) + " " + s.osVersion()
                 + " · " + s.diskGiB() + " GiB " + s.diskTier() + " · " + where + " · " + s.env()
                 + " · " + (s.ttlDays() == 0 ? "no expiry" : "expires in " + s.ttlDays() + " days")
