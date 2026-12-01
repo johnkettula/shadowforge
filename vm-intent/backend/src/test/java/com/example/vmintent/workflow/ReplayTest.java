@@ -42,7 +42,8 @@ class ReplayTest {
             "reconcile-", VmReconcileWorkflowImpl.class,
             "catalog-", CatalogRunWorkflowImpl.class,
             "lifecycle-", VmLifecycleWorkflowImpl.class,
-            "batchshard-", BatchShardWorkflowImpl.class);
+            "batchshard-", BatchShardWorkflowImpl.class,
+            "inventory-", InventoryCheckWorkflowImpl.class);
 
     /**
      * Histories recorded before the lifecycle, update and link features (intent-, reconcile-), and
@@ -73,6 +74,13 @@ class ReplayTest {
      * (CloudNameTest), so they catch a change to how workflows pass the cloud name on.
      */
     static final List<String> CLOUD_NAME = List.of("batchshard-v2-cloud-name");
+
+    /**
+     * Inventory checks (RecordedHistoriesTest) from before and after the 'provider-list' version:
+     * the first looped over TaskQueues.PROVIDERS directly, so it catches a new provider changing
+     * the steps of a check that was running at the deploy. None may go missing.
+     */
+    static final List<String> INVENTORY = List.of("inventory-v1-checked", "inventory-v2-provider-list");
 
     @TestFactory
     Stream<DynamicTest> everySavedHistoryReplays() throws Exception {
@@ -109,6 +117,11 @@ class ReplayTest {
     @Test
     void theCloudNameHistoriesAreAllStillThere() throws Exception {
         assertAllThere(CLOUD_NAME);
+    }
+
+    @Test
+    void theInventoryHistoriesAreAllStillThere() throws Exception {
+        assertAllThere(INVENTORY);
     }
 
     private static void assertAllThere(List<String> names) throws Exception {

@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * See InventoryCheckWorkflow. For each cloud: list its VMs (one call on the cloud's read queue),
@@ -43,7 +44,9 @@ public class InventoryCheckWorkflowImpl implements InventoryCheckWorkflow {
         List<InventoryFinding> findings = new ArrayList<>();
         int missing = 0;
         int orphans = 0;
-        for (String provider : TaskQueues.PROVIDERS) {
+        List<String> providers = providers(Workflow.getVersion("provider-list", Workflow.DEFAULT_VERSION, 1),
+                () -> Workflow.sideEffect(String[].class, () -> TaskQueues.PROVIDERS.clone()));
+        for (String provider : providers) {
             Route route = CloudOps.linkStub().route(provider);
             if (route.oneWay()) {
                 findings.add(new InventoryFinding(provider, "Skipped: behind the one-way link", 0, 0, List.of(), List.of()));
@@ -73,6 +76,20 @@ public class InventoryCheckWorkflowImpl implements InventoryCheckWorkflow {
                 Instant.ofEpochMilli(Workflow.currentTimeMillis()).toString(), missing, orphans, findings);
         inventory.saveReport(report);
         return report;
+    }
+
+    /**
+     * The clouds to check. Checks started before the 'provider-list' version visited these four in
+     * this order, so they keep doing so on replay whatever TaskQueues.PROVIDERS holds now.
+     */
+    static final List<String> LEGACY_PROVIDERS = List.of("vsphere", "aws", "azure", "gcp");
+
+    /**
+     * The default version gives LEGACY_PROVIDERS. Version 1 gives the list from current (a side
+     * effect of TaskQueues.PROVIDERS in run), so adding a provider doesn't change a running check.
+     */
+    static List<String> providers(int version, Supplier<String[]> current) {
+        return version == Workflow.DEFAULT_VERSION ? LEGACY_PROVIDERS : List.of(current.get());
     }
 
     /** These VMs are gone, so their lifecycle workflows should stop waiting to expire them. All at once. */
