@@ -1,5 +1,7 @@
 package com.example.vmintent.workflow;
 
+import com.example.vmintent.spec.Providers;
+
 /**
  * Task queues. Workers poll these; to scale out, run more worker processes on the same queues.
  *
@@ -20,7 +22,8 @@ public final class TaskQueues {
     public static final String AZURE_READ = "azure-read-q";
     public static final String GCP_READ = "gcp-read-q";
 
-    public static final String[] PROVIDERS = {"vsphere", "aws", "azure", "gcp"};
+    /** Providers.ALL as an array, in the same order (InventoryCheckWorkflow visits them in this order). */
+    public static final String[] PROVIDERS = Providers.ALL.toArray(new String[0]);
 
     private TaskQueues() {}
 

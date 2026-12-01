@@ -7,7 +7,7 @@ import java.util.Set;
 /** Policy checks that run after the AI and before anything is built. */
 public final class SpecValidator {
 
-    public static final Set<String> PROVIDERS = Set.of("vsphere", "aws", "azure", "gcp");
+    public static final Set<String> PROVIDERS = Set.copyOf(Providers.ALL);
     public static final Set<String> CLOUD_REGIONS = Set.of("us-east", "us-west", "us-central", "eu-west");
     public static final Set<String> DATACENTERS = Set.of("dc1", "dc2");
     public static final Set<String> OS = Set.of("ubuntu", "rhel", "windows", "debian", "rocky");
