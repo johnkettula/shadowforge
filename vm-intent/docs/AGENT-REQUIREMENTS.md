@@ -1035,3 +1035,19 @@ Risk: low. Attempts: 1. Built: 2026-12-01.
 
 02:16:24 attempt 1: developer: The inventory check now records which providers it checks, so adding a provider such as Proxmox won't break a check that is running during the deploy. The full backend suite passes: `mvn -f backend/po
 03:03:30 attempt 1: review: approved: Approved. InventoryCheckWorkflowImpl now calls Workflow.getVersion("provider-list", DEFAULT_VERSION, 1). The default version loops over a frozen LEGACY_PROVIDERS list of vsphere, aws, azure and gcp. V
+
+## AP-0064: Daily docs 2026-12-04: README.md's code map names Catalog.tsx and says what AzureArmBackend does now (AP-0057 added listing and NotSupported)
+
+Two README.md statements no longer match main. (1) The code map says 'frontend/src/ App.tsx (the whole UI), api.ts (typed REST calls)'. frontend/src also holds Catalog.tsx (497 lines, imported by App.tsx for CatalogCard and ComplianceCard) and main.tsx. (2) The provider/azure entry says AzureArmBackend does '(create, describe, delete one VM)'. Since AP-0057 it also lists tagged VMs (paged listVmIds) and refuses resize, power and snapshot with non-retryable NotSupported; docs/AZURE.md already says so. The entry's 'not connected to builds yet' is still true and stays. Not touched: docs/AZURE.md (ap-0014/0016/0017 read it at HEAD and pin its text, and it is already right), docs/SECURITY.md (protected; a person still needs to add the line that the user ID comes from sign-in), the other docs (checked, correct), backend/, frontend/src/, tests/ and the OpenAPI snapshots. No existing test under tests/ pins either old README phrase (searched). Docs only.
+
+Acceptance criteria:
+- Read README.md at this requirement's last kept commit: the code-map line for frontend/src/ no longer says 'the whole UI'. It names App.tsx, Catalog.tsx (the Catalog and Compliance cards) and api.ts (typed REST calls).
+- Read README.md at the same commit: the provider/azure entry says AzureArmBackend creates, describes and deletes one VM and also lists the VMs tagged vm-intent=managed, and that resize, power and snapshot fail with NotSupported until Azure part B. It still says it is not connected to builds yet and still mentions docs/AZURE.md.
+- Dates: line 1 of README.md is the '# ' title, line 2 is blank and line 3 is exactly 'Last updated 2026-12-04.', replacing 'Last updated 2026-11-29.'.
+- Dates elsewhere: the whole 'Last updated' line of docs/API.md, docs/DEFINITIONS.md, docs/USER-GUIDE.md, docs/TEMPORAL-FEATURES.md, docs/SCALING.md, docs/VSPHERE.md, docs/AUDIT.md, docs/ONE-WAY-LINK.md, docs/KUBERNETES.md, docs/SECURITY.md and mcp-server/README.md is the same at this requirement's last kept commit as just before its first kept commit; docs/AZURE.md has none and gets none. Find kept commits with --no-merges, leaving out subjects matching '^AP-\d+: (acceptance tests|record the requirement)', and match this requirement by its full 'Daily docs 2026-12-04' subject, not only by its AP number. Don't scan docs/AGENT-REQUIREMENTS.md.
+- No commit for this requirement touches backend/, frontend/, tests/ (except the tester's own tests/acceptance files), docs/openapi.json, docs/openapi.yaml, docs/AZURE.md or docs/SECURITY.md.
+
+Risk: low. Attempts: 1. Built: 2026-12-04.
+
+03:29:00 attempt 1: developer: I updated two statements in README.md that no longer matched main, and changed its date line. Docs only. I didn't run a build or tests because no code changed.
+04:13:01 attempt 1: review: approved: Docs-only change to vm-intent/README.md, plus the tester's ap-0064 acceptance tests. It meets every acceptance criterion I checked. The `frontend/src/` code-map line now names App.tsx, Catalog.tsx (th
