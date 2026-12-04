@@ -1,6 +1,6 @@
 # vm-intent: natural-language VM requests on Temporal
 
-Last updated 2026-11-29.
+Last updated 2026-12-04.
 
 You type a request for a VM in plain English. One canonical, cloud-neutral spec
 comes out, and a Temporal workflow builds it on vSphere, AWS, Azure or Google
@@ -122,7 +122,9 @@ backend/src/main/java/com/example/vmintent/
               that handles the VM ID, the rest to the simulator; VsphereProvider extends it);
               provider/vsphere: real vCenter 9 and VCF Automation 9 clients (docs/VSPHERE.md)
               provider/azure: the Azure Resource Manager client (ArmClient) and AzureArmBackend
-              (create, describe, delete one VM); not connected to builds yet (docs/AZURE.md)
+              (creates, describes and deletes one VM, and lists the VMs tagged vm-intent=managed;
+              resize, power and snapshot fail with NotSupported until Azure part B);
+              not connected to builds yet (docs/AZURE.md)
               (SimCloud keeps the pretend clouds in Postgres), each on its own task queues,
               and the VM inventory (VmRegistry)
   workflow/   also BatchProvisionWorkflow -> BatchShardWorkflow -> one VmReconcileWorkflow per VM
@@ -144,7 +146,8 @@ backend/src/main/java/com/example/vmintent/
   legacy/     The old JSON format -> the same spec (no AI)
   api/        REST endpoints used by the React app; RequestOwner: the request's owner, taken from
               sign-in ('anonymous' when sign-in is off)
-frontend/src/ App.tsx (the whole UI), api.ts (typed REST calls)
+frontend/src/ App.tsx (the rest of the UI), Catalog.tsx (the Catalog and Compliance cards),
+              api.ts (typed REST calls), main.tsx (starts the app)
 deploy/       docker-compose.yml for Linux, deploy/linux/ scripts and systemd units,
               deploy/kubernetes/ (kustomize), deploy/catalog/ (publishing definitions from Git)
 loadtest/     run-loadtest.mjs: the 2,000-VM load test
