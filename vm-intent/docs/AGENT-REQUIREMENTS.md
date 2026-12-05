@@ -2,6 +2,8 @@
 
 Each entry was chosen, built, tested, reviewed and merged by the agent pipeline (agent-pipeline/). Newest last.
 
+Cloud backends: every CloudBackend (VcenterBackend, VcfaBackend, AzureArmBackend, and any new one such as Proxmox or a routed Azure) must pass ProviderContractTest (backend/src/test/java/com/example/vmintent/provider/ProviderContractTest.java, AP-0066). A new backend is added to its Backend list, and a requirement can say "passes ProviderContractTest" rather than pin source text. A case a backend fails is @Disabled with the backend and the finding as its reason, and listed in the test's class comment.
+
 ## AP-0002: AP-0001 (retry): Bring the vSphere endpoints into line with the API contract: stable operation IDs, a typed status response, a 503 when vSphere isn't set up, documented error responses, and API.md and
 
 The four /api/v2/vsphere endpoints are the only ones without stable operation IDs or documented errors. Their OpenAPI schema for /status is wrong: Map<String,Object> is documented as additionalProperties of type object, but `defaultRoute` is a string, so validating the live response against /v3/api-docs fails. When vCenter or VCF Automation isn't configured, the endpoints return 404 (the InvalidSpec failure type is mapped to NOT_FOUND). A 404 means 'unknown ID' under the API.md conventions; this case is really 'service unavailable'. A person asked for this item in the backlog. Cycle 1 failed only on the /status schema mismatch, and only because of a pipeline limit that has since been fixed. Keep the hand-written change small (about 300 lines). The regenerated docs/openapi.json and docs/openapi.yaml don't count toward the limit.
